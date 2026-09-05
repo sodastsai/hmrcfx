@@ -20,6 +20,12 @@ currency amounts to GBP. This package is being built standalone first.
 *average* or *spot* rate endpoints (different URLs/use cases) — monthly
 customs rates only.
 
+**Status (2026-09-05)**: fully implemented and green. All modules below
+exist; mocked unit suite + weekly live tests; GitHub Actions CI passing on
+3.12/3.13. Remaining work is the CGT-calculator integration, not this
+package. Much of this doc is written in design/imperative voice — treat it
+as the rationale record, and read the code + git log for current state.
+
 ## Data source — verified details
 
 - HMRC publishes one set of rates per calendar month, on the penultimate
@@ -176,7 +182,9 @@ async with HMRCFxRatesClient() as client:
   Also a sanity check against the requested `(year, month)`: on mismatch
   (HMRC served a different month than the URL implied), **raise** — that’s a
   real bug signal, not something to swallow silently.
-- `rates: dict[str, Decimal]` keyed by currency code (`currencyCode`).
+- `rates: Mapping[str, Decimal]` keyed by currency code (`currencyCode`).
+  Implemented as a read-only `MappingProxyType` so callers can’t mutate
+  shared rate data; `rate_for()` is the checked accessor.
 - **Collision policy** (currencies repeat across countries — see Data source):
   fold the multiple `<exchangeRate>` rows per currency by **asserting the
   rates are equal** (compared as `Decimal`, not string), and raise an
@@ -251,42 +259,49 @@ async with HMRCFxRatesClient() as client:
 ## Exceptions
 
 - `HMRCFxRatesError` — base for this package’s own errors.
-- `RateDataNotAvailableError(year, month)` — HMRC returned 404 for this
-  month (not yet published / out of archive range).
+- `RateDataNotAvailableError(year, month)` — no data for this month: `404`
+  from the API, `301` from the legacy host, or a request below
+  `EARLIEST_AVAILABLE_MONTH` (raised without a network call). A bad month
+  *number* (not 1–12) is a plain `ValueError` from `resolve_source`, not
+  this.
 - `UnknownCurrencyError(code)` — currency code not present in a given
-  month’s data.
-- `RateDataIntegrityError` (name TBD) — HMRC data is internally inconsistent:
-  the `Period` doesn’t match the requested `(year, month)`, or the same
-  currency carries differing rates across its country rows. Covers the
-  raise-loud cases under `MonthlyRates`.
+  month’s data. Also subclasses `KeyError`.
+- `RateDataIntegrityError` — HMRC data is internally inconsistent: the
+  `Period` doesn’t match the requested `(year, month)`, the same currency
+  carries differing rates across its country rows, or the document is
+  malformed / a row is missing a field / a rate is non-numeric or ≤ 0.
+  Covers the raise-loud cases under `MonthlyRates`.
 - Let `httpx`’s own exceptions (timeouts, connection errors) propagate
   rather than wrapping everything — only wrap where the package adds
   meaning (the package-specific errors listed above).
 
 ## Project layout
 
-`src/` layout. Package name `hmrc_fx_rates` is a placeholder — rename before
-it becomes a path dependency of the CGT calculator if you want something
-different.
+`src/` layout. Package name `hmrc_fx_rates` stays (git dependency, not PyPI —
+see Open decisions).
 
 ```
 .
 ├── pyproject.toml
 ├── README.md
 ├── CLAUDE.md
+├── .github/workflows/
+│   ├── ci.yml               # ruff + pytest, push/PR, Python 3.12 & 3.13
+│   └── live.yml             # pytest -m live, weekly cron + manual dispatch
 ├── src/
 │   └── hmrc_fx_rates/
-│       ├── __init__.py      # public API re-exports
-│       ├── client.py        # HMRCFxRatesClient (sync + async)
-│       ├── models.py        # MonthlyRates
+│       ├── __init__.py      # public re-exports (incl. module-level get_/aget_monthly_rates)
+│       ├── client.py        # HMRCFxRatesClient (sync + async) + module-level helpers
+│       ├── models.py        # MonthlyRates, RateEntry
 │       ├── parsing.py       # XML parsing (one parser, both sources)
 │       ├── sources.py       # URL routing by (year, month) + EARLIEST_AVAILABLE_MONTH
 │       ├── coalesce.py      # in-process single-flight (sync + async)
-│       ├── cache.py         # CacheBackend protocol + filesystem impl
+│       ├── cache.py         # CacheBackend protocol + filesystem/null impls
 │       └── exceptions.py
 └── tests/
-    ├── fixtures/             # committed sample XML response(s)
-    └── ...
+    ├── fixtures/             # real committed XML: legacy 0917 + API 2026-6
+    ├── test_live.py          # @pytest.mark.live, deselected by default
+    └── test_*.py
 ```
 
 ## Testing
