@@ -92,10 +92,14 @@ requested `(year, month)`; callers never choose a source.
   than relying on `strptime("%d/%b/%Y")` with the default C locale.
 - `countryCode` is **not ISO** (first entry is Abu Dhabi → `DH`; ISO for the
   UAE is `AE`). Treat it as opaque metadata, never as a queryable key.
-- A `currencyCode` repeats across entries: every Eurozone country emits its
-  own `EUR` row, Abu Dhabi and Dubai both emit `AED`, etc. So the raw XML has
+- A `currencyCode` repeats across entries: the West/Central African CFA
+  francs and the East Caribbean dollar each get one `<exchangeRate>` row per
+  member country — `XOF` ×8 (Benin, Burkina Faso, …), `XCD` ×7 (Antigua,
+  Dominica, …), `XAF` ×6 — all carrying the same rate. So the raw XML has
   multiple `<exchangeRate>` per currency. See collision policy under
-  `MonthlyRates` below.
+  `MonthlyRates` below. (EUR is **not** one of these — HMRC emits a single
+  row with `countryName` = `Eurozone`. Verified in both a 2017-09 and a
+  2026-06 file.)
 - **XML is the format. We don’t add CSV unless XML stops being an option** —
   e.g. HMRC drops the XML endpoint. It’s not a v1-deferral; it’s a standing
   decision. `xml.etree.ElementTree` (stdlib) handles XML cleanly, the schema
@@ -165,10 +169,12 @@ async with HMRCFxRatesClient() as client:
 - `rates: dict[str, Decimal]` keyed by currency code (`currencyCode`).
 - **Collision policy** (currencies repeat across countries — see Data source):
   fold the multiple `<exchangeRate>` rows per currency by **asserting the
-  rates are equal**, and raise an `HMRCFxRatesError` subclass if HMRC ever
-  disagrees with itself. Don’t silently last/first-wins — a divergence feeds
-  tax math wrong, so fail loud. A fixture test on `EUR` (many countries, one
-  rate) covers this.
+  rates are equal** (compared as `Decimal`, not string), and raise an
+  `HMRCFxRatesError` subclass if HMRC ever disagrees with itself. Don’t
+  silently last/first-wins — a divergence feeds tax math wrong, so fail
+  loud. A fixture test on `XOF` (8 countries, one rate) covers the clean
+  fold; a hand-built XML with two divergent rows for one currency covers
+  the raise.
 - `rate_for(currency_code: str) -> Decimal` — raises `UnknownCurrencyError`
   if absent. (Named `rate_for`, **not** `get`: `rates` is a dict, so a `get`
   method would shadow `dict.get`’s return-`None`-on-miss semantics with the

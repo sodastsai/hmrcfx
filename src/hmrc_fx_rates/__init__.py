@@ -12,18 +12,19 @@ from .exceptions import (
     RateDataNotAvailableError,
     UnknownCurrencyError,
 )
+from .models import MonthlyRates, RateEntry
 from .sources import EARLIEST_AVAILABLE_MONTH
 
 # Not implemented yet -- uncomment as each lands:
 # from .client import HMRCFxRatesClient
-# from .models import MonthlyRates
 
 __all__ = [
     "EARLIEST_AVAILABLE_MONTH",
     "HMRCFxRatesError",
+    "MonthlyRates",
     "RateDataIntegrityError",
     "RateDataNotAvailableError",
+    "RateEntry",
     "UnknownCurrencyError",
     # "HMRCFxRatesClient",
-    # "MonthlyRates",
 ]
