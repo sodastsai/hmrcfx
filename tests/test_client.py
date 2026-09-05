@@ -14,6 +14,7 @@ import httpx
 import pytest
 import respx
 
+import hmrc_fx_rates
 from hmrc_fx_rates import HMRCFxRatesClient
 from hmrc_fx_rates.exceptions import RateDataNotAvailableError
 
@@ -228,3 +229,32 @@ class TestCoalescing:
             )
         assert route.call_count == 1
         assert all(r.rate_for("USD") == Decimal("1.3399") for r in results)
+
+
+class TestModuleLevelFunctions:
+    @respx.mock
+    def test_get_monthly_rates(self, api_body: bytes):
+        respx.get(API_2026_06).mock(return_value=httpx.Response(200, content=api_body))
+        rates = hmrc_fx_rates.get_monthly_rates(2026, 6, cache_dir=None)
+        assert rates.rate_for("USD") == Decimal("1.3399")
+
+    @respx.mock
+    def test_get_monthly_rates_accepts_date(self, api_body: bytes):
+        respx.get(API_2026_06).mock(return_value=httpx.Response(200, content=api_body))
+        rates = hmrc_fx_rates.get_monthly_rates(date(2026, 6, 9), cache_dir=None)
+        assert rates.period_start == date(2026, 6, 1)
+
+    @respx.mock
+    async def test_aget_monthly_rates(self, api_body: bytes):
+        respx.get(API_2026_06).mock(return_value=httpx.Response(200, content=api_body))
+        rates = await hmrc_fx_rates.aget_monthly_rates(2026, 6, cache_dir=None)
+        assert rates.rate_for("USD") == Decimal("1.3399")
+
+    @respx.mock
+    def test_uses_shared_disk_cache_across_calls(self, api_body: bytes, tmp_path: Path):
+        route = respx.get(API_2026_06).mock(
+            return_value=httpx.Response(200, content=api_body)
+        )
+        hmrc_fx_rates.get_monthly_rates(2026, 6, cache_dir=tmp_path)
+        hmrc_fx_rates.get_monthly_rates(2026, 6, cache_dir=tmp_path)
+        assert route.call_count == 1  # second call hits the on-disk cache

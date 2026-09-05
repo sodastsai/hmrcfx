@@ -175,3 +175,32 @@ def _content_or_not_available(
         raise RateDataNotAvailableError(year, month)
     response.raise_for_status()
     return response.content
+
+
+def get_monthly_rates(
+    year_or_date: int | date,
+    month: int | None = None,
+    *,
+    cache_dir: str | Path | None | _Unset = UNSET,
+    timeout: float = _DEFAULT_TIMEOUT,
+) -> MonthlyRates:
+    """One-off sync lookup via a throwaway client.
+
+    For more than a couple of calls, build one :class:`HMRCFxRatesClient` and
+    reuse it -- this helper shares neither a connection pool nor the
+    in-process request coalescing between calls.
+    """
+    with HMRCFxRatesClient(cache_dir=cache_dir, timeout=timeout) as client:
+        return client.get_monthly_rates(year_or_date, month)
+
+
+async def aget_monthly_rates(
+    year_or_date: int | date,
+    month: int | None = None,
+    *,
+    cache_dir: str | Path | None | _Unset = UNSET,
+    timeout: float = _DEFAULT_TIMEOUT,
+) -> MonthlyRates:
+    """One-off async lookup via a throwaway client. See :func:`get_monthly_rates`."""
+    async with HMRCFxRatesClient(cache_dir=cache_dir, timeout=timeout) as client:
+        return await client.aget_monthly_rates(year_or_date, month)

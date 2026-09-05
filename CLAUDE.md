@@ -157,8 +157,18 @@ async with HMRCFxRatesClient() as client:
   `singledispatchmethod`: singledispatch keys on the first arg’s type only,
   so it can’t distinguish two-`int` from one-`date` without awkward
   registration. isinstance is both less code and clearer here.
-- Module-level convenience functions (`hmrc_fx_rates.get_monthly_rates(...)`
-  using a default client) are a nice-to-have, not required for v1.
+- Module-level `hmrc_fx_rates.get_monthly_rates(...)` /
+  `aget_monthly_rates(...)` are provided for one-off lookups — each runs a
+  throwaway `HMRCFxRatesClient` in a `with` block and takes `cache_dir` /
+  `timeout` kwargs. They share **neither** a connection pool nor the
+  in-process coalescing across calls, so repeated use should make one
+  client and reuse it.
+- The client owns lazily-created `httpx.Client` / `httpx.AsyncClient`
+  instances. Use `with` / `async with`, or call `close()` / `aclose()`.
+  There is deliberately **no `__del__`** cleanup: `__del__` can't `await`
+  (so it couldn't close the async client anyway) and runs in a fragile
+  interpreter-shutdown context. An unclosed client only leaks a connection
+  pool and emits httpx's own `ResourceWarning` — same as raw httpx.
 
 `MonthlyRates` (the return type):
 
@@ -299,6 +309,11 @@ different.
 - [x] Python minimum version — **3.12**, matching the devcontainer base
   image (`mcr.microsoft.com/devcontainers/python:3.12`). Set in
   `pyproject.toml` as `requires-python = ">=3.12"`.
-- [ ] Packaging/distribution: PyPI, or path/git dependency from the CGT
-  calculator repo? Affects whether package name needs to be globally
-  unique.
+- [x] Packaging/distribution: **git dependency** from the CGT calculator
+  repo (a PEP 508 git URL / `[tool.uv.sources]` entry). Not published to
+  PyPI, so the package name needn't be globally unique — `hmrc_fx_rates`
+  stays.
+- CI: GitHub Actions. `ci.yml` runs ruff + pytest on push/PR (Python 3.12
+  and 3.13). `live.yml` runs the `@pytest.mark.live` tests against real
+  HMRC weekly (cron) + on manual dispatch — those are deselected from the
+  normal suite via `addopts = -m "not live"`.

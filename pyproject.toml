@@ -37,6 +37,9 @@ packages = ["src/hmrc_fx_rates"]
 testpaths = ["tests"]
 # Async tests are written with a plain `async def` and no explicit marker.
 asyncio_mode = "auto"
+# Live tests hit real HMRC endpoints; run them explicitly with `-m live`.
+addopts = "-m 'not live'"
+markers = ["live: exercises real HMRC endpoints (network; deselected by default)"]
 
 [tool.ruff]
 src = ["src", "tests"]
