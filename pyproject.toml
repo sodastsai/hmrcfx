@@ -1,0 +1,50 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hmrc-fx-rates"
+version = "0.0.1"
+description = "Typed, cached lookups of HMRC's published monthly customs exchange rates"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "Tien-Che Tsai" }]
+keywords = ["hmrc", "exchange-rates", "customs", "gbp", "tax"]
+
+# Runtime: httpx only. It is the one dependency that gives a single API shape
+# (httpx.Client / httpx.AsyncClient) for both sync and async I/O. See the
+# "Dependency policy" section in CLAUDE.md before adding anything here.
+dependencies = ["httpx>=0.27"]
+
+[project.optional-dependencies]
+# Dev-only, never shipped. respx mocks httpx so the unit suite makes no live
+# HTTP calls.
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.23",
+    "respx>=0.21",
+    "ruff>=0.6",
+]
+
+[project.urls]
+"Data source" = "https://www.trade-tariff.service.gov.uk/exchange_rates/monthly"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/hmrc_fx_rates"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Async tests are written with a plain `async def` and no explicit marker.
+asyncio_mode = "auto"
+
+[tool.ruff]
+src = ["src", "tests"]
+target-version = "py312"
+line-length = 88
+# Markdown (incl. CLAUDE.md's illustrative snippets) is not ours to lint or
+# reformat.
+extend-exclude = ["*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]

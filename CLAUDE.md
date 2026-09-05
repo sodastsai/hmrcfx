@@ -25,14 +25,53 @@ customs rates only.
 - HMRC publishes one set of rates per calendar month, on the penultimate
   Thursday of the *preceding* month. Rates apply to the following calendar
   month and don’t change retroactively once published.
-- Download URL pattern (year + non-zero-padded month):
-  - XML: `https://www.trade-tariff.service.gov.uk/api/v2/exchange_rates/files/monthly_xml_{year}-{month}.xml`
-  - CSV: `https://www.trade-tariff.service.gov.uk/api/v2/exchange_rates/files/monthly_csv_{year}-{month}.csv`
-  - e.g. June 2026 → `monthly_xml_2026-6.xml`
-  - Use non-padded to match HMRC’s own links, but the server **normalises**:
-    `monthly_xml_2026-06.xml` (zero-padded) returns the same valid XML
-    (verified by live fetch, 2026-06-15). So don’t add a defensive assertion
-    that padding is rejected — it isn’t.
+
+### Two sources, routed by month
+
+There are **two** HMRC endpoints for the same monthly-customs-rates data,
+covering different date ranges. The client picks one internally from the
+requested `(year, month)`; callers never choose a source.
+
+| Source | URL pattern | Verified range | “Not available” signal |
+|---|---|---|---|
+| **Trade-tariff API** (current) | `https://www.trade-tariff.service.gov.uk/api/v2/exchange_rates/files/monthly_xml_{year}-{month}.xml` | **2021-01 → present** | clean HTTP `404` |
+| **Legacy** (archive) | `https://www.hmrc.gov.uk/softwaredevelopers/rates/exrates-monthly-{MM}{YY}.xml` | **2015-02 → 2023-10** | HTTP `301` → `www.gov.uk/...` → `404` |
+
+- **Routing rule**: `(year, month) >= (2021, 1)` → trade-tariff API; earlier
+  → legacy. Cutoff is the API’s first month, not the legacy end — the API is
+  the maintained endpoint with cleaner failure semantics, so prefer it
+  wherever it has data. Overlap (2021-01 → 2023-10) is API-served.
+- **Trade-tariff URL**: year + non-zero-padded month, e.g. June 2026 →
+  `monthly_xml_2026-6.xml`. Server **normalises** zero-padding:
+  `monthly_xml_2026-06.xml` returns the same valid XML (verified live
+  2026-06-15). Don’t assert padding is rejected — it isn’t. The sibling
+  `monthly_csv_{year}-{month}.csv` exists but is not used (see XML-only
+  standing decision below).
+- **Legacy URL**: zero-padded 2-digit month + 2-digit year, e.g. Sep 2017 →
+  `exrates-monthly-0917.xml`. Host is case-insensitive on the extension
+  (`.xml` == `.XML`). A month outside the legacy range returns `301` to
+  `www.gov.uk`, which then `404`s — fetch legacy with
+  `follow_redirects=False` and treat any non-200 (i.e. the `301`) as
+  “not available”, do **not** follow into `www.gov.uk`.
+- **`EARLIEST_AVAILABLE_MONTH = (2015, 2)`.** `exrates-monthly-0115.xml`
+  (Jan 2015) `301`s / is dead; `0215` onward is live. Lower bound for
+  `(year, month)` input validation. (Probed via `curl` 2026-09-05, walking
+  the archive until the boundary; `curl`, not WebFetch — both HMRC hosts
+  return spurious `404`s to WebFetch’s user agent.)
+- **Schema is identical across both sources.** Same root
+  `<exchangeRateMonthList Period="DD/Mon/YYYY to DD/Mon/YYYY">`, same five
+  `<exchangeRate>` child elements. Only cosmetic diff: legacy’s XML
+  declaration omits `encoding="UTF-8"`; `xml.etree.ElementTree` handles
+  both. One parser covers both sources.
+- **Rates agree across sources in the overlap, but string form differs.**
+  For 2023-03, legacy `1.605` vs API `1.6050` — trailing zeros only,
+  numerically equal. The collision-fold equality check (and any
+  cross-source comparison) must compare **`Decimal`, never the raw
+  string** — `Decimal("1.605") == Decimal("1.6050")` is `True`.
+- **Currency coverage varies by era.** Sep 2017 legacy has 167
+  `<exchangeRate>` rows; some currencies present in current data are simply
+  absent in older months. `UnknownCurrencyError` on an old lookup is a
+  legitimate outcome, not a bug.
 - XML schema (verified by live fetch of `monthly_xml_2026-6.xml`, 2026-06-15):
 
   ```xml
@@ -64,9 +103,10 @@ customs rates only.
   for no benefit while XML works. If CSV ever becomes the only option, fetch
   a real file and confirm header/column order before parsing — don’t build
   against a guessed schema.
-- A month with no published data (too far in the future, or before HMRC’s
-  archive starts) returns 404 — surface as `RateDataNotAvailableError`, not
-  a generic network error.
+- A month with no published data (too far in the future, or before a
+  source’s archive starts) is a `404` from the trade-tariff API or a `301`
+  from the legacy host (see table) — surface either as
+  `RateDataNotAvailableError`, not a generic network error.
 
 ## Dependency policy
 
@@ -149,11 +189,12 @@ async with HMRCFxRatesClient() as client:
 1. `$XDG_CACHE_HOME/hmrc_fx_rates` if set, else `~/.cache/hmrc_fx_rates`
   - Linux/macOS paths only — personal sandbox tool, no Windows handling
     needed unless that changes.
-- **Cache any HTTP 200 indefinitely; never cache a 404.** HMRC rates don’t
-  change retroactively once published (see Data source), so *every*
-  successful response is immutable — there’s no past-vs-current distinction
-  to make and no TTL/revalidation needed. The only uncacheable response is a
-  404 (month not yet published / out of archive range): surface it as
+- **Cache any HTTP 200 indefinitely; never cache a “not available”.** HMRC
+  rates don’t change retroactively once published (see Data source), so
+  *every* successful response is immutable — there’s no past-vs-current
+  distinction to make and no TTL/revalidation needed. The only uncacheable
+  response is “not available” (`404` from the API, `301` from legacy — month
+  not yet published / out of archive range): surface it as
   `RateDataNotAvailableError` and retry on the next call, don’t persist it.
   This keeps the cache layer free of any `today`/clock dependency, which also
   makes it trivial to test.
@@ -164,6 +205,32 @@ async with HMRCFxRatesClient() as client:
   tests swap in a dict-backed fake without touching disk.
 - Cache file I/O stays synchronous even on the async path — files are ~35KB,
   not worth an `aiofiles` dependency for this.
+
+### Concurrency — in-process request coalescing (single-flight)
+
+- **Scope: in-process, per `HMRCFxRatesClient` instance.** Concurrent
+  lookups for the same month through one client make **one** HTTP call; the
+  rest wait and then read the freshly written byte cache. Two separate OS
+  processes each fetch once — no file locking, no cross-process guarantee
+  (deliberately out of scope).
+- **Key = `(year, month)`** (which maps deterministically to one source +
+  URL). Coalescing is **per key** — lookups for *different* months never
+  block each other.
+- Lookup flow: check byte cache → hit, return. Miss → become the leader for
+  this key (do the single HTTP call, write the cache) or, if a leader
+  already exists, await it and then **re-read the cache** rather than
+  fetching.
+- **Sync and async need separate primitives** — you can’t share one lock
+  across `threading` and `asyncio`. Sync path: a per-key `threading.Lock`
+  registry. Async path: a per-key in-flight `asyncio.Task`/`Future` map.
+  This is a thin wrapper on each path; the cache / parsing / routing core
+  stays single (don’t fork the client).
+- **A “not available” result coalesces too** (concurrent callers for an
+  unpublished month → one request, all raise `RateDataNotAvailableError`),
+  but since it isn’t persisted, the in-flight entry is dropped on
+  resolution *regardless of outcome* — the next call retries the network.
+- Also drop the in-flight entry on any exception (timeout, connection
+  error) so a transient failure doesn’t poison later calls for that month.
 
 ## Exceptions
 
@@ -196,8 +263,10 @@ different.
 │       ├── __init__.py      # public API re-exports
 │       ├── client.py        # HMRCFxRatesClient (sync + async)
 │       ├── models.py        # MonthlyRates
-│       ├── parsing.py        # XML parsing
-│       ├── cache.py          # CacheBackend protocol + filesystem impl
+│       ├── parsing.py       # XML parsing (one parser, both sources)
+│       ├── sources.py       # URL routing by (year, month) + EARLIEST_AVAILABLE_MONTH
+│       ├── coalesce.py      # in-process single-flight (sync + async)
+│       ├── cache.py         # CacheBackend protocol + filesystem impl
 │       └── exceptions.py
 └── tests/
     ├── fixtures/             # committed sample XML response(s)
@@ -218,11 +287,12 @@ different.
 
 - [x] CSV — XML-only by standing decision; revisit only if HMRC drops XML
   (see Data source).
-- [ ] Earliest year HMRC has published monthly XML for — affects input
-  validation range for `(year, month)`. Resolve by binary-searching the
-  archive (fetch back until 404) when implementing validation.
-- [ ] Python minimum version — suggest **3.12** to match the existing
-  devcontainer base image (`mcr.microsoft.com/devcontainers/python:3.12`).
+- [x] Earliest month with published monthly XML — **`(2015, 2)`**. Legacy
+  archive floor (Jan 2015 is dead); trade-tariff API only goes back to
+  2021-01. See `EARLIEST_AVAILABLE_MONTH` under Data source. Probed 2026-09-05.
+- [x] Python minimum version — **3.12**, matching the devcontainer base
+  image (`mcr.microsoft.com/devcontainers/python:3.12`). Set in
+  `pyproject.toml` as `requires-python = ">=3.12"`.
 - [ ] Packaging/distribution: PyPI, or path/git dependency from the CGT
   calculator repo? Affects whether package name needs to be globally
   unique.
