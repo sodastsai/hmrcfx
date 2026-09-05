@@ -6,6 +6,7 @@ write ``from hmrc_fx_rates import HMRCFxRatesClient``.
 
 from __future__ import annotations
 
+from .client import HMRCFxRatesClient
 from .exceptions import (
     HMRCFxRatesError,
     RateDataIntegrityError,
@@ -15,16 +16,13 @@ from .exceptions import (
 from .models import MonthlyRates, RateEntry
 from .sources import EARLIEST_AVAILABLE_MONTH
 
-# Not implemented yet -- uncomment as each lands:
-# from .client import HMRCFxRatesClient
-
 __all__ = [
     "EARLIEST_AVAILABLE_MONTH",
+    "HMRCFxRatesClient",
     "HMRCFxRatesError",
     "MonthlyRates",
     "RateDataIntegrityError",
     "RateDataNotAvailableError",
     "RateEntry",
     "UnknownCurrencyError",
-    # "HMRCFxRatesClient",
 ]

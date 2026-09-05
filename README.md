@@ -7,11 +7,12 @@ Source data: <https://www.trade-tariff.service.gov.uk/exchange_rates/monthly>
 (2021-01 onward) and the legacy `www.hmrc.gov.uk` archive (2015-02 to
 2023-10). The client routes to the right one by month; callers don't choose.
 
-> **Status: scaffolding.** Package skeleton, exception hierarchy and source
-> routing exist. HTTP fetching, XML parsing, caching and request coalescing
-> are not implemented yet. See `CLAUDE.md` for the full design.
+> **Status: functionally complete, not released.** Fetching, parsing,
+> caching and in-process request coalescing all work, exercised by a mocked
+> test suite (`respx`). Not published anywhere yet; no live smoke test in
+> CI. See `CLAUDE.md` for the design.
 
-## Intended API
+## API
 
 ```python
 from datetime import date
