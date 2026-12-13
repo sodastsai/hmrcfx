@@ -54,6 +54,5 @@ extend-exclude = ["*.md"]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.mypy]
-# Strict on the shipped package only: consumers type-check against it (py.typed).
-files = ["src"]
+files = ["src", "tests"]
 strict = true

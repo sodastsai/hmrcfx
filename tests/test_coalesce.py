@@ -17,11 +17,11 @@ class Boom(Exception):
 
 
 class TestThreadSingleFlight:
-    def test_single_call_returns_result(self):
+    def test_single_call_returns_result(self) -> None:
         sf = ThreadSingleFlight()
         assert sf.run(("k",), lambda: 42) == 42
 
-    def test_concurrent_same_key_runs_factory_once(self):
+    def test_concurrent_same_key_runs_factory_once(self) -> None:
         sf = ThreadSingleFlight()
         calls = 0
         entered_factory = threading.Event()
@@ -44,7 +44,7 @@ class TestThreadSingleFlight:
         assert calls == 1
         assert results == ["shared"] * 8
 
-    def test_different_keys_run_in_parallel(self):
+    def test_different_keys_run_in_parallel(self) -> None:
         sf = ThreadSingleFlight()
         both_inside = threading.Barrier(2, timeout=2)
 
@@ -58,7 +58,7 @@ class TestThreadSingleFlight:
             assert f1.result(timeout=2) == "ok"
             assert f2.result(timeout=2) == "ok"
 
-    def test_waiters_receive_leader_exception(self):
+    def test_waiters_receive_leader_exception(self) -> None:
         sf = ThreadSingleFlight()
         entered = threading.Event()
         may_finish = threading.Event()
@@ -77,7 +77,7 @@ class TestThreadSingleFlight:
                 with pytest.raises(Boom, match="leader failed"):
                     f.result(timeout=2)
 
-    def test_entry_cleared_after_success(self):
+    def test_entry_cleared_after_success(self) -> None:
         sf = ThreadSingleFlight()
         calls = 0
 
@@ -89,7 +89,7 @@ class TestThreadSingleFlight:
         assert sf.run(("k",), factory) == 1
         assert sf.run(("k",), factory) == 2  # re-run, not a stale cached call
 
-    def test_entry_cleared_after_failure(self):
+    def test_entry_cleared_after_failure(self) -> None:
         sf = ThreadSingleFlight()
         calls = 0
 
@@ -105,7 +105,7 @@ class TestThreadSingleFlight:
 
 
 class TestAsyncSingleFlight:
-    async def test_single_call_returns_result(self):
+    async def test_single_call_returns_result(self) -> None:
         sf = AsyncSingleFlight()
 
         async def factory() -> int:
@@ -113,7 +113,7 @@ class TestAsyncSingleFlight:
 
         assert await sf.run(("k",), factory) == 42
 
-    async def test_concurrent_same_key_runs_factory_once(self):
+    async def test_concurrent_same_key_runs_factory_once(self) -> None:
         sf = AsyncSingleFlight()
         calls = 0
 
@@ -127,7 +127,7 @@ class TestAsyncSingleFlight:
         assert calls == 1
         assert results == ["shared"] * 8
 
-    async def test_different_keys_run_concurrently(self):
+    async def test_different_keys_run_concurrently(self) -> None:
         sf = AsyncSingleFlight()
         calls = 0
 
@@ -140,7 +140,7 @@ class TestAsyncSingleFlight:
         await asyncio.gather(*(sf.run((k,), factory) for k in range(5)))
         assert calls == 5
 
-    async def test_waiters_receive_leader_exception(self):
+    async def test_waiters_receive_leader_exception(self) -> None:
         sf = AsyncSingleFlight()
 
         async def factory() -> str:
@@ -153,7 +153,7 @@ class TestAsyncSingleFlight:
         )
         assert all(isinstance(r, Boom) for r in results)
 
-    async def test_entry_cleared_after_success(self):
+    async def test_entry_cleared_after_success(self) -> None:
         sf = AsyncSingleFlight()
         calls = 0
 
@@ -165,7 +165,7 @@ class TestAsyncSingleFlight:
         assert await sf.run(("k",), factory) == 1
         assert await sf.run(("k",), factory) == 2
 
-    async def test_entry_cleared_after_failure(self):
+    async def test_entry_cleared_after_failure(self) -> None:
         sf = AsyncSingleFlight()
         calls = 0
 
