@@ -58,9 +58,10 @@ pip install -e '.[dev]'
 pytest            # mocked unit suite
 pytest -m live    # hits real HMRC
 ruff check . && ruff format --check .
+mypy              # strict, src/ only
 ```
 
-CI (GitHub Actions): `ci.yml` runs ruff + pytest on 3.12 and 3.13 for every
+CI (GitHub Actions): `ci.yml` runs ruff, mypy and pytest on 3.12 and 3.13 for every
 push/PR; `live.yml` runs the live tests weekly and on manual dispatch.
 
 ## Naming

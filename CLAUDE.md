@@ -137,7 +137,7 @@ If you (future Claude Code session) disagree with the httpx call after
 seeing the real implementation effort, that’s a fine thing to revisit — just
 update this section with the new rationale, don’t silently drift.
 
-**Dev-only** (not shipped): `pytest`, `pytest-asyncio`, `respx` (mocks
+**Dev-only** (not shipped): `pytest`, `pytest-asyncio`, `mypy`, `respx` (mocks
 `httpx` for tests, avoids live HTTP in the test suite). “Fewest deps” applies
 to the runtime dependency tree, not test tooling.
 
@@ -286,7 +286,7 @@ see Open decisions).
 ├── README.md
 ├── CLAUDE.md
 ├── .github/workflows/
-│   ├── ci.yml               # ruff + pytest, push/PR, Python 3.12 & 3.13
+│   ├── ci.yml               # ruff + mypy + pytest, push/PR, Python 3.12 & 3.13
 │   └── live.yml             # pytest -m live, weekly cron + manual dispatch
 ├── src/
 │   └── hmrc_fx_rates/

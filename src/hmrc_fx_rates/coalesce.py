@@ -23,18 +23,18 @@ from __future__ import annotations
 import asyncio
 import threading
 from collections.abc import Awaitable, Callable, Hashable
-from typing import TypeVar
+from typing import TypeVar, cast
 
 _T = TypeVar("_T")
 
 
-class _Call:
+class _Call[EventT: (threading.Event, asyncio.Event)]:
     """Shared slot for one in-flight key: a done-signal plus result-or-exc."""
 
     __slots__ = ("done", "result", "exc")
 
-    def __init__(self, done: threading.Event | asyncio.Event) -> None:
-        self.done = done
+    def __init__(self, done: EventT) -> None:
+        self.done: EventT = done
         self.result: object = None
         self.exc: BaseException | None = None
 
@@ -44,7 +44,7 @@ class ThreadSingleFlight:
 
     def __init__(self) -> None:
         self._registry_lock = threading.Lock()
-        self._calls: dict[Hashable, _Call] = {}
+        self._calls: dict[Hashable, _Call[threading.Event]] = {}
 
     def run(self, key: Hashable, factory: Callable[[], _T]) -> _T:
         with self._registry_lock:
@@ -56,8 +56,8 @@ class ThreadSingleFlight:
 
         assert call is not None
         if not is_leader:
-            call.done.wait()  # type: ignore[union-attr]
-            return self._deliver(call)
+            call.done.wait()
+            return cast(_T, _deliver(call))
 
         try:
             call.result = factory()
@@ -66,21 +66,15 @@ class ThreadSingleFlight:
         finally:
             with self._registry_lock:
                 self._calls.pop(key, None)
-            call.done.set()  # type: ignore[union-attr]
-        return self._deliver(call)
-
-    @staticmethod
-    def _deliver(call: _Call) -> _T:
-        if call.exc is not None:
-            raise call.exc
-        return call.result  # type: ignore[return-value]
+            call.done.set()
+        return cast(_T, _deliver(call))
 
 
 class AsyncSingleFlight:
     """Single-flight for the asyncio path. Bind one instance per event loop."""
 
     def __init__(self) -> None:
-        self._calls: dict[Hashable, _Call] = {}
+        self._calls: dict[Hashable, _Call[asyncio.Event]] = {}
 
     async def run(
         self,
@@ -91,8 +85,8 @@ class AsyncSingleFlight:
         # lock: there is no await between them.
         call = self._calls.get(key)
         if call is not None:
-            await call.done.wait()  # type: ignore[union-attr]
-            return self._deliver(call)
+            await call.done.wait()
+            return cast(_T, _deliver(call))
 
         call = _Call(asyncio.Event())
         self._calls[key] = call
@@ -102,11 +96,14 @@ class AsyncSingleFlight:
             call.exc = exc
         finally:
             self._calls.pop(key, None)
-            call.done.set()  # type: ignore[union-attr]
-        return self._deliver(call)
+            call.done.set()
+        return cast(_T, _deliver(call))
 
-    @staticmethod
-    def _deliver(call: _Call) -> _T:
-        if call.exc is not None:
-            raise call.exc
-        return call.result  # type: ignore[return-value]
+
+def _deliver(call: _Call[threading.Event] | _Call[asyncio.Event]) -> object:
+    # The registry is keyed by Hashable, so the result's type is not tracked
+    # per key: callers cast back to their factory's _T. Don't reuse one key for
+    # factories returning different types.
+    if call.exc is not None:
+        raise call.exc
+    return call.result
